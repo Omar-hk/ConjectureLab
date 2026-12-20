@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ConjectureLab — Automated Number Theory Lab</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">∑</div>
+        <div>
+          <h1>ConjectureLab</h1>
+          <p class="subtitle">Automated Number Theory Discovery &amp; Modular Lab</p>
+        </div>
+      </div>
+      <div class="mode-switch" role="tablist" aria-label="Workspace mode">
+        <button class="mode-btn active" data-mode="analyze" role="tab" aria-selected="true">Analyze Function</button>
+        <button class="mode-btn" data-mode="compare" role="tab" aria-selected="false">Compare Pair</button>
+        <button class="mode-btn" data-mode="nt" role="tab" aria-selected="false">Number Theory Lab</button>
+      </div>
+    </header>
+
+    <!-- Main Discovery Workspace -->
+    <main id="discovery-workspace" class="workspace">
+      <aside class="control-panel">
+        <section id="analyze-controls" class="panel-section">
+          <div class="field-group">
+            <label for="seq-input">Built-in function or custom integers</label>
+            <textarea
+              id="seq-input"
+              rows="2"
+              placeholder="e.g. totient or 1, 1, 2, 2, 4, 2, 6, 4"
+            >totient</textarea>
+          </div>
+
+          <div class="field-row">
+            <div class="field-group">
+              <label for="seq-name">Symbol name</label>
+              <input id="seq-name" type="text" placeholder="auto" />
+            </div>
+            <div class="field-group">
+              <label for="seq-start">Start index (n₀)</label>
+              <input id="seq-start" type="number" placeholder="auto" />
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="domain-select">Domain filter</label>
+            <select id="domain-select"></select>
+          </div>
+
+          <div class="field-group">
+            <label>Quick arithmetic functions</label>
+            <div id="sequence-pills" class="pill-grid"></div>
+          </div>
+        </section>
+
+        <section id="compare-controls" class="panel-section hidden">
+          <div class="field-group">
+            <label for="seq-a-select">Sequence A</label>
+            <select id="seq-a-select"></select>
+          </div>
+          <div class="field-group">
+            <label for="seq-b-select">Sequence B</label>
+            <select id="seq-b-select"></select>
+          </div>
+        </section>
+
+        <section class="panel-section">
+          <div class="field-group">
+            <div class="label-row">
+              <label for="length-slider">Terms (built-in)</label>
+              <span id="length-value" class="mono-badge">30</span>
+            </div>
+            <input id="length-slider" type="range" min="8" max="60" value="30" />
+          </div>
+
+          <div class="field-group">
+            <div class="label-row">
+              <label for="ratio-slider">Train / Holdout split</label>
+              <span id="ratio-value" class="mono-badge">60% train</span>
+            </div>
+            <input id="ratio-slider" type="range" min="35" max="85" step="5" value="60" />
+          </div>
+
+          <label class="toggle-row">
+            <input id="include-refuted" type="checkbox" checked />
+            <span>Show refuted candidates &amp; counterexamples</span>
+          </label>
+        </section>
+
+        <div class="action-bar">
+          <button id="run-btn" class="primary-btn">Discover Conjectures</button>
+          <button id="export-btn" class="secondary-btn" title="Download report JSON">Export JSON</button>
+        </div>
+        <p id="status-msg" class="status-msg"></p>
+      </aside>
+
+      <section class="results-pane">
+        <div class="stats-strip" id="stats-strip">
+          <div class="stat-card">
+            <span class="stat-label">Target</span>
+            <span class="stat-value mono" id="stat-target">—</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Confirmed</span>
+            <span class="stat-value good" id="stat-confirmed">0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Refuted</span>
+            <span class="stat-value bad" id="stat-refuted">0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Split</span>
+            <span class="stat-value mono" id="stat-split">—</span>
+          </div>
+        </div>
+
+        <div class="card chart-card">
+          <div class="card-header">
+            <h2>Sequence Profile</h2>
+            <div class="legend">
+              <span class="legend-item"><i class="swatch train"></i>Training</span>
+              <span class="legend-item"><i class="swatch holdout"></i>Holdout</span>
+              <span class="legend-item hidden" id="legend-b"><i class="swatch secondary"></i>Seq B</span>
+              <span class="legend-item hidden" id="legend-ce"><i class="swatch counter"></i>Counterexample</span>
+            </div>
+          </div>
+          <div id="chart-container" class="chart-container"></div>
+          <div id="term-preview" class="term-preview"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Discovered Conjectures</h2>
+            <span id="filter-hint" class="muted">Sorted by Occam score</span>
+          </div>
+          <div id="conjecture-list" class="conjecture-list">
+            <div class="empty-state">Click <strong>Discover Conjectures</strong> to scan for patterns.</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Number Theory Lab Workspace -->
+    <main id="nt-workspace" class="nt-grid hidden">
+      <section class="card nt-card">
+        <div class="card-header">
+          <h2>Multiplicativity &amp; Parity Scanner</h2>
+          <span class="muted">f(mn) laws &amp; prime values</span>
+        </div>
+        <div class="inline-controls three">
+          <select id="nt-prop-select"></select>
+          <input id="nt-prop-max-n" type="number" min="10" max="80" value="36" title="Upper bound max n (10–80)" />
+          <button id="nt-prop-btn" class="primary-btn compact">Scan</button>
+        </div>
+        <div id="nt-prop-output" class="nt-output"></div>
+      </section>
+
+      <section class="card nt-card">
+        <div class="card-header">
+          <h2>Dirichlet Convolution Explorer</h2>
+          <span class="muted">(f * g)(n) = Σ f(d)g(n/d)</span>
+        </div>
+        <div class="inline-controls four">
+          <select id="nt-conv-f"></select>
+          <select id="nt-conv-g"></select>
+          <input id="nt-conv-max-n" type="number" min="6" max="48" value="24" title="Upper bound max n (6–48)" />
+          <button id="nt-conv-btn" class="primary-btn compact">Compute</button>
+        </div>
+        <div id="nt-conv-output" class="nt-output"></div>
+      </section>
+
+      <section class="card nt-card">
+        <div class="card-header">
+          <h2>Quadratic Residues &amp; Modular Lab</h2>
+          <span class="muted">Legendre (a/p), Fermat &amp; Wilson</span>
+        </div>
+        <div class="inline-controls three">
+          <input id="nt-mod-p" type="number" min="3" max="2000" value="11" title="Odd prime p (3–2000)" placeholder="prime p" />
+          <input id="nt-mod-a" type="number" min="2" value="2" title="Base a" placeholder="base a" />
+          <button id="nt-mod-btn" class="primary-btn compact">Analyze</button>
+        </div>
+        <div id="nt-mod-output" class="nt-output"></div>
+      </section>
+
+      <section class="card nt-card">
+        <div class="card-header">
+          <h2>CRT Congruence Solver</h2>
+          <span class="muted">One per line: r mod m</span>
+        </div>
+        <div class="crt-form">
+          <textarea id="nt-crt-input" rows="3">2 mod 3
+3 mod 5
+2 mod 7</textarea>
+          <button id="nt-crt-btn" class="primary-btn compact">Solve System</button>
+        </div>
+        <div id="nt-crt-output" class="nt-output"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
