@@ -1,45 +1,79 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ConjectureLab — Automated Number Theory Lab</title>
+  <title>ConjectureLab — Interactive Number Theory &amp; Pattern Lab</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
+  <div class="bg-orb orb-1" aria-hidden="true"></div>
+  <div class="bg-orb orb-2" aria-hidden="true"></div>
+
   <div class="app-shell">
     <header class="topbar">
       <div class="brand">
-        <div class="brand-mark">∑</div>
+        <div class="brand-mark" aria-hidden="true">∑</div>
         <div>
           <h1>ConjectureLab</h1>
-          <p class="subtitle">Automated Number Theory Discovery &amp; Modular Lab</p>
+          <p class="subtitle">Exact-Arithmetic Number Theory &amp; Pattern Discovery</p>
         </div>
       </div>
-      <div class="mode-switch" role="tablist" aria-label="Workspace mode">
-        <button class="mode-btn active" data-mode="analyze" role="tab" aria-selected="true">Analyze Function</button>
-        <button class="mode-btn" data-mode="compare" role="tab" aria-selected="false">Compare Pair</button>
-        <button class="mode-btn" data-mode="nt" role="tab" aria-selected="false">Number Theory Lab</button>
+
+      <nav class="mode-switch" role="tablist" aria-label="Workspace mode">
+        <button class="mode-btn active" data-mode="analyze" role="tab" aria-selected="true">
+          <span class="tab-dot"></span>Analyze Function
+        </button>
+        <button class="mode-btn" data-mode="compare" role="tab" aria-selected="false">
+          <span class="tab-dot"></span>Compare Pair
+        </button>
+        <button class="mode-btn" data-mode="nt" role="tab" aria-selected="false">
+          <span class="tab-dot"></span>Number Theory Lab
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="guide-btn" class="icon-btn" type="button" title="Quick Guide" aria-label="Open Quick Guide">?</button>
+        <button id="theme-btn" class="icon-btn" type="button" title="Toggle light/dark theme" aria-label="Toggle theme">☀</button>
       </div>
     </header>
+
+    <!-- One-click starter examples -->
+    <section class="examples-strip" aria-label="Quick examples">
+      <span class="examples-label">Try an example</span>
+      <div class="examples-list" id="example-presets">
+        <button type="button" class="example-chip" data-preset="totient">Totient φ(n)</button>
+        <button type="button" class="example-chip" data-preset="phi-primes">φ(p) = p − 1</button>
+        <button type="button" class="example-chip" data-preset="divisors">Divisors d(n)</button>
+        <button type="button" class="example-chip" data-preset="fibonacci">Fibonacci</button>
+        <button type="button" class="example-chip" data-preset="mersenne">Mersenne 2ⁿ − 1</button>
+        <button type="button" class="example-chip" data-preset="fermat">Fermat Fₙ (Exact BigInt)</button>
+        <button type="button" class="example-chip" data-preset="compare-carmichael">λ(n) vs φ(n)</button>
+      </div>
+    </section>
 
     <!-- Main Discovery Workspace -->
     <main id="discovery-workspace" class="workspace">
       <aside class="control-panel">
         <section id="analyze-controls" class="panel-section">
           <div class="field-group">
-            <label for="seq-input">Built-in function or custom integers</label>
+            <div class="label-row">
+              <label for="seq-input">Function or custom sequence</label>
+              <span class="hint-kbd">Ctrl+Enter</span>
+            </div>
             <textarea
               id="seq-input"
               rows="2"
-              placeholder="e.g. totient or 1, 1, 2, 2, 4, 2, 6, 4"
+              spellcheck="false"
+              placeholder="e.g. totient or 0, 1, 1, 2, 3, 5, 8, 13, 21"
             >totient</textarea>
+            <p class="field-hint" id="input-mode-hint">Built-in mode: enter a function name or paste comma-separated integers.</p>
           </div>
 
           <div class="field-row">
             <div class="field-group">
               <label for="seq-name">Symbol name</label>
-              <input id="seq-name" type="text" placeholder="auto" />
+              <input id="seq-name" type="text" placeholder="auto (e.g. f, F)" />
             </div>
             <div class="field-group">
               <label for="seq-start">Start index (n₀)</label>
@@ -48,31 +82,41 @@
           </div>
 
           <div class="field-group">
-            <label for="domain-select">Domain filter</label>
+            <label for="domain-select">Filter input indices (domain)</label>
             <select id="domain-select"></select>
           </div>
 
           <div class="field-group">
-            <label>Quick arithmetic functions</label>
+            <div class="label-row">
+              <label for="fn-search">Built-in library</label>
+              <span id="fn-count" class="mono-badge">19</span>
+            </div>
+            <input id="fn-search" class="compact-input" type="search" placeholder="Search functions (e.g. prime, sum, mu)..." />
             <div id="sequence-pills" class="pill-grid"></div>
           </div>
         </section>
 
         <section id="compare-controls" class="panel-section hidden">
           <div class="field-group">
-            <label for="seq-a-select">Sequence A</label>
+            <label for="seq-a-select">Function A</label>
             <select id="seq-a-select"></select>
           </div>
+          <div class="swap-row">
+            <button id="swap-btn" type="button" class="swap-btn" title="Swap Function A and B">⇅ Swap A &amp; B</button>
+          </div>
           <div class="field-group">
-            <label for="seq-b-select">Sequence B</label>
+            <label for="seq-b-select">Function B</label>
             <select id="seq-b-select"></select>
           </div>
+          <p class="field-hint">Both functions are aligned automatically on their overlapping integer index range <em>n</em>.</p>
         </section>
+
+        <div class="panel-divider"></div>
 
         <section class="panel-section">
           <div class="field-group">
             <div class="label-row">
-              <label for="length-slider">Terms (built-in)</label>
+              <label for="length-slider">Terms to inspect (built-in)</label>
               <span id="length-value" class="mono-badge">30</span>
             </div>
             <input id="length-slider" type="range" min="8" max="60" value="30" />
@@ -80,7 +124,7 @@
 
           <div class="field-group">
             <div class="label-row">
-              <label for="ratio-slider">Train / Holdout split</label>
+              <label for="ratio-slider">Training / holdout split</label>
               <span id="ratio-value" class="mono-badge">60% train</span>
             </div>
             <input id="ratio-slider" type="range" min="35" max="85" step="5" value="60" />
@@ -93,53 +137,81 @@
         </section>
 
         <div class="action-bar">
-          <button id="run-btn" class="primary-btn">Discover Conjectures</button>
-          <button id="export-btn" class="secondary-btn" title="Download report JSON">Export JSON</button>
+          <button id="run-btn" class="primary-btn" type="button">Discover Conjectures</button>
+          <button id="export-btn" class="secondary-btn" type="button" title="Download exact JSON report">JSON</button>
         </div>
-        <p id="status-msg" class="status-msg"></p>
+        <p id="status-msg" class="status-msg" role="status" aria-live="polite"></p>
       </aside>
 
       <section class="results-pane">
         <div class="stats-strip" id="stats-strip">
           <div class="stat-card">
             <span class="stat-label">Target</span>
-            <span class="stat-value mono" id="stat-target">—</span>
+            <span class="stat-value mono truncate" id="stat-target">—</span>
           </div>
           <div class="stat-card">
-            <span class="stat-label">Confirmed</span>
-            <span class="stat-value good" id="stat-confirmed">0</span>
+            <span class="stat-label">Verified</span>
+            <span class="stat-value good" id="stat-verified">0</span>
           </div>
           <div class="stat-card">
             <span class="stat-label">Refuted</span>
             <span class="stat-value bad" id="stat-refuted">0</span>
           </div>
           <div class="stat-card">
-            <span class="stat-label">Split</span>
+            <span class="stat-label">Train / Holdout</span>
             <span class="stat-value mono" id="stat-split">—</span>
           </div>
         </div>
 
         <div class="card chart-card">
           <div class="card-header">
-            <h2>Sequence Profile</h2>
-            <div class="legend">
-              <span class="legend-item"><i class="swatch train"></i>Training</span>
-              <span class="legend-item"><i class="swatch holdout"></i>Holdout</span>
-              <span class="legend-item hidden" id="legend-b"><i class="swatch secondary"></i>Seq B</span>
-              <span class="legend-item hidden" id="legend-ce"><i class="swatch counter"></i>Counterexample</span>
+            <div>
+              <h2>Sequence Profile</h2>
+              <p class="card-sub">Hover any point for exact digits. Shaded zone is held out for testing.</p>
+            </div>
+            <div class="chart-tools">
+              <div class="segmented" role="group" aria-label="Y-axis scale">
+                <button type="button" class="seg-btn active" data-scale="linear">Linear</button>
+                <button type="button" class="seg-btn" data-scale="log">Log</button>
+              </div>
+              <button type="button" id="toggle-table-btn" class="ghost-btn">Table</button>
             </div>
           </div>
-          <div id="chart-container" class="chart-container"></div>
+
+          <div class="legend">
+            <span class="legend-item"><i class="swatch series-a"></i><span id="legend-a-label">Series A</span></span>
+            <span class="legend-item hidden" id="legend-b"><i class="swatch series-b"></i><span id="legend-b-label">Series B</span></span>
+            <span class="legend-item hidden" id="legend-pred"><i class="swatch pred"></i>Predicted next</span>
+            <span class="legend-item"><i class="swatch holdout"></i>Holdout window</span>
+            <span class="legend-item hidden" id="legend-ce"><i class="swatch counter"></i>Counterexample</span>
+          </div>
+
+          <div id="chart-container" class="chart-container">
+            <div id="chart-tooltip" class="chart-tooltip hidden" role="tooltip"></div>
+          </div>
+
           <div id="term-preview" class="term-preview"></div>
+          <div id="term-table-wrap" class="term-table-wrap hidden"></div>
         </div>
 
         <div class="card">
           <div class="card-header">
-            <h2>Discovered Conjectures</h2>
-            <span id="filter-hint" class="muted">Sorted by Occam score</span>
+            <div>
+              <h2>Discovered Conjectures</h2>
+              <p class="card-sub" id="filter-hint">Sorted by Occam score (simplicity + holdout evidence)</p>
+            </div>
+            <button type="button" id="copy-report-btn" class="ghost-btn">Copy Summary</button>
           </div>
+
+          <div class="disclaimer-bar">
+            <span aria-hidden="true">⚠</span>
+            <span><strong>Experimental conjectures only</strong> — passing finite checks is evidence to guide a proof, never a formal proof.</span>
+          </div>
+
+          <div id="category-filters" class="filter-bar hidden" aria-label="Filter conjectures"></div>
+
           <div id="conjecture-list" class="conjecture-list">
-            <div class="empty-state">Click <strong>Discover Conjectures</strong> to scan for patterns.</div>
+            <div class="empty-state">Pick an example above or click <strong>Discover Conjectures</strong>.</div>
           </div>
         </div>
       </section>
@@ -149,59 +221,129 @@
     <main id="nt-workspace" class="nt-grid hidden">
       <section class="card nt-card">
         <div class="card-header">
-          <h2>Multiplicativity &amp; Parity Scanner</h2>
-          <span class="muted">f(mn) laws &amp; prime values</span>
+          <div>
+            <h2>Multiplicativity &amp; Parity Scanner</h2>
+            <p class="card-sub">Checks f(mn) laws, parity rules, and prime values with exact counterexamples</p>
+          </div>
+        </div>
+        <div class="mini-presets">
+          <button type="button" class="mini-chip" data-nt-prop="totient">totient</button>
+          <button type="button" class="mini-chip" data-nt-prop="divisors">divisors</button>
+          <button type="button" class="mini-chip" data-nt-prop="mobius">mobius</button>
+          <button type="button" class="mini-chip" data-nt-prop="omega">omega</button>
+          <button type="button" class="mini-chip" data-nt-prop="big_omega">big_omega</button>
         </div>
         <div class="inline-controls three">
           <select id="nt-prop-select"></select>
-          <input id="nt-prop-max-n" type="number" min="10" max="80" value="36" title="Upper bound max n (10–80)" />
-          <button id="nt-prop-btn" class="primary-btn compact">Scan</button>
+          <input id="nt-prop-max-n" type="number" min="10" max="80" value="36" title="Upper bound max n (10–80)" aria-label="Max n for properties scan" />
+          <button id="nt-prop-btn" class="primary-btn compact" type="button">Scan</button>
         </div>
         <div id="nt-prop-output" class="nt-output"></div>
       </section>
 
       <section class="card nt-card">
         <div class="card-header">
-          <h2>Dirichlet Convolution Explorer</h2>
-          <span class="muted">(f * g)(n) = Σ f(d)g(n/d)</span>
+          <div>
+            <h2>Dirichlet Convolution Explorer</h2>
+            <p class="card-sub">Computes (f * g)(n) = Σ<sub>d|n</sub> f(d)·g(n/d) and matches known functions</p>
+          </div>
+        </div>
+        <div class="mini-presets">
+          <button type="button" class="mini-chip" data-nt-conv="totient,one">φ * 1 = id</button>
+          <button type="button" class="mini-chip" data-nt-conv="mobius,one">μ * 1 = ε</button>
+          <button type="button" class="mini-chip" data-nt-conv="one,one">1 * 1 = d</button>
+          <button type="button" class="mini-chip" data-nt-conv="mobius,id">μ * id = φ</button>
         </div>
         <div class="inline-controls four">
-          <select id="nt-conv-f"></select>
-          <select id="nt-conv-g"></select>
-          <input id="nt-conv-max-n" type="number" min="6" max="48" value="24" title="Upper bound max n (6–48)" />
-          <button id="nt-conv-btn" class="primary-btn compact">Compute</button>
+          <select id="nt-conv-f" aria-label="Function f"></select>
+          <select id="nt-conv-g" aria-label="Function g"></select>
+          <input id="nt-conv-max-n" type="number" min="6" max="48" value="24" title="Upper bound max n (6–48)" aria-label="Max n for convolution" />
+          <button id="nt-conv-btn" class="primary-btn compact" type="button">Compute</button>
         </div>
         <div id="nt-conv-output" class="nt-output"></div>
       </section>
 
       <section class="card nt-card">
         <div class="card-header">
-          <h2>Quadratic Residues &amp; Modular Lab</h2>
-          <span class="muted">Legendre (a/p), Fermat &amp; Wilson</span>
+          <div>
+            <h2>Quadratic Residues &amp; Modular Lab</h2>
+            <p class="card-sub">Legendre symbols (a/p), Wilson's theorem, Fermat &amp; pseudoprime search</p>
+          </div>
+        </div>
+        <div class="mini-presets">
+          <button type="button" class="mini-chip" data-nt-mod="11,2">p=11, a=2</button>
+          <button type="button" class="mini-chip" data-nt-mod="17,3">p=17, a=3</button>
+          <button type="button" class="mini-chip" data-nt-mod="23,5">p=23, a=5</button>
+          <button type="button" class="mini-chip" data-nt-mod="31,2">p=31, a=2</button>
         </div>
         <div class="inline-controls three">
-          <input id="nt-mod-p" type="number" min="3" max="2000" value="11" title="Odd prime p (3–2000)" placeholder="prime p" />
-          <input id="nt-mod-a" type="number" min="2" value="2" title="Base a" placeholder="base a" />
-          <button id="nt-mod-btn" class="primary-btn compact">Analyze</button>
+          <input id="nt-mod-p" type="number" min="3" max="2000" value="11" title="Odd prime p (3–2000)" placeholder="prime p" aria-label="Odd prime p" />
+          <input id="nt-mod-a" type="number" min="2" value="2" title="Base a" placeholder="base a" aria-label="Base a" />
+          <button id="nt-mod-btn" class="primary-btn compact" type="button">Analyze</button>
         </div>
         <div id="nt-mod-output" class="nt-output"></div>
       </section>
 
       <section class="card nt-card">
         <div class="card-header">
-          <h2>CRT Congruence Solver</h2>
-          <span class="muted">One per line: r mod m</span>
+          <div>
+            <h2>CRT Congruence Solver</h2>
+            <p class="card-sub">Supports coprime and non-coprime moduli with step-by-step derivation</p>
+          </div>
+        </div>
+        <div class="mini-presets">
+          <button type="button" class="mini-chip" data-nt-crt="classic">Classic (3,5,7)</button>
+          <button type="button" class="mini-chip" data-nt-crt="noncoprime">Non-coprime (6,9)</button>
+          <button type="button" class="mini-chip" data-nt-crt="conflict">Inconsistent</button>
         </div>
         <div class="crt-form">
-          <textarea id="nt-crt-input" rows="3">2 mod 3
+          <textarea id="nt-crt-input" rows="3" spellcheck="false">2 mod 3
 3 mod 5
 2 mod 7</textarea>
-          <button id="nt-crt-btn" class="primary-btn compact">Solve System</button>
+          <button id="nt-crt-btn" class="primary-btn compact" type="button">Solve System</button>
         </div>
         <div id="nt-crt-output" class="nt-output"></div>
       </section>
     </main>
   </div>
+
+  <!-- Quick Guide Modal -->
+  <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guide-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="guide-title">Quick Guide to ConjectureLab</h2>
+        <button id="guide-close" class="icon-btn" type="button" aria-label="Close guide">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="guide-grid">
+          <div class="guide-item">
+            <h3>1. Analyze Function</h3>
+            <p>Type a built-in name (like <code>totient</code> or <code>divisors</code>) or paste any custom integer list (like <code>0, 1, 1, 2, 3, 5, 8, 13</code>). ConjectureLab finds recurrences, generating functions, growth fits, arithmetic laws, and congruences.</p>
+          </div>
+          <div class="guide-item">
+            <h3>2. Domain Filters</h3>
+            <p>Slice a function to <code>primes</code>, <code>squarefree</code>, <code>squares</code>, <code>odd</code>, or <code>even</code> while keeping real index values <em>n</em> — so <code>totient</code> on <code>primes</code> discovers <code>n - 1</code> directly.</p>
+          </div>
+          <div class="guide-item">
+            <h3>3. Train vs. Holdout</h3>
+            <p>Patterns are discovered only on the training prefix and checked on the shaded holdout window. A <strong>REFUTED</strong> card highlights the exact first counterexample.</p>
+          </div>
+          <div class="guide-item">
+            <h3>4. Exact Big Integers</h3>
+            <p>Values larger than <code>2^53 - 1</code> (like Fermat numbers <em>F₆</em>, <em>F₇</em>) travel as exact decimal strings and use <code>BigInt</code> so digits never round. Toggle <strong>Log</strong> scale to inspect fast-growing sequences.</p>
+          </div>
+        </div>
+        <div class="guide-shortcuts">
+          <span><kbd>Ctrl+Enter</kbd> Run analysis / CRT</span>
+          <span><kbd>Esc</kbd> Close this guide</span>
+          <span><strong>Shortcuts:</strong> Click any preset chip to load a curated demo.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast feedback -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="/app.js"></script>
 </body>

@@ -46,7 +46,8 @@ Discover laws for a single built-in arithmetic function or a custom integer sequ
 
 Reading the chart & cards:
 - The **shaded region** marks the holdout window; red circles highlight counterexample indices.
-- Each conjecture card shows its **status** (`CONFIRMED` / `REFUTED`), **category** (`multiplicative`, `additive`, `prime_law`, `parity`, `polynomial`, `congruence`, `modular_period`, `divisibility`, `cross_identity`, `inequality`), **Occam score** (0–100), exact formula with a **Copy** button, and train/holdout evidence (or counterexample).
+- Each conjecture card shows its **status** (`VERIFIED` / `REFUTED`), **category** (`multiplicative`, `additive`, `prime_law`, `parity`, `polynomial`, `exponential`, `factorial`, `recurrence`, `generating_fn`, `congruence`, `modular_period`, `divisibility`, `cross_identity`, `inequality`), **Occam score** (0–100), exact formula with a **Copy** button, predicted next terms (when available), and train/holdout evidence (or counterexample).
+- A permanent banner clarifies that every result is an **experimental conjecture, not proof**, and claim text reports the exact finite window tested (e.g., `p <= 29`, `n = 3..30`).
 - Sequences with **0 holdout terms** (e.g., 4 custom integers) are capped at score `45.0` and labeled `(no holdout verification)`.
 
 ### B. Compare Pair
@@ -214,6 +215,6 @@ Request bodies are capped at 1 MB.
 
 - **"Domain left only X term(s)"**: Sparse filters like `primes` or `squares` discard most terms. Raise **Terms** (e.g., to `40`–`60`) so at least 4 terms remain.
 - **No conjectures found**: Try increasing terms (multiplicativity/additivity needs enough factor pairs $(m, n, mn)$ in the training window) or applying a domain filter (`primes`, `squarefree`, `odd`).
-- **Large integers in `fermat`**: Values above $2^{53}-1$ exceed JavaScript's exact integer precision in the browser chart; use the CLI or Python API when exact digits matter.
+- **Large integers in `fermat`**: Integers outside JavaScript's safe range ($|v| > 2^{53} - 1$) are serialized as **exact decimal strings** and handled with `BigInt` in the browser so previews, tooltips, counterexamples, and JSON exports never lose digits (e.g., $F_6 = 18446744073709551617$).
 - **Score capped at `45.0`**: Happens when there are `0` holdout terms. Provide more terms so patterns can be checked out-of-sample.
 - **Confirming ≠ proving**: Always check whether a discovered pattern holds beyond the tested range before relying on it in a proof.

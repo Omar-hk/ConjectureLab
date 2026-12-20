@@ -26,14 +26,30 @@ from conjecture_lab.sequences import BUILTIN_SEQUENCES, get_sequence, parse_sequ
 WEB_DIR = Path(__file__).resolve().parent / "web"
 MAX_BODY_BYTES = 1_048_576
 MAX_CRT_LINES = 50
+MAX_SAFE_JS_INT = (1 << 53) - 1
 _CRT_MOD_RE = re.compile(
     r"^\s*(?:x\s*(?:=|≡)\s*)?([+-]?\d+)\s*(?:\(\s*mod\s*([+-]?\d+)\s*\)|mod\s+([+-]?\d+))\s*$",
     re.IGNORECASE,
 )
 
 
+def _protect_js_ints(value: Any) -> Any:
+    """Convert integers outside IEEE-754 safe range to exact decimal strings for JSON."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return str(value) if abs(value) > MAX_SAFE_JS_INT else value
+    if isinstance(value, list):
+        return [_protect_js_ints(item) for item in value]
+    if isinstance(value, tuple):
+        return [_protect_js_ints(item) for item in value]
+    if isinstance(value, dict):
+        return {k: _protect_js_ints(v) for k, v in value.items()}
+    return value
+
+
 def _json_response(handler: BaseHTTPRequestHandler, payload: Dict[str, Any], status: int = HTTPStatus.OK) -> None:
-    body = json.dumps(payload).encode("utf-8")
+    body = json.dumps(_protect_js_ints(payload)).encode("utf-8")
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Content-Length", str(len(body)))

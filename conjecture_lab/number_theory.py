@@ -136,11 +136,11 @@ def analyze_multiplicativity(name: str, max_n: int = 36) -> Dict[str, Any]:
         parity_findings.append(f"{name}(n) is always odd for 1 <= n <= {limit}.")
     else:
         if odd_ns == [n for n in ns if _is_square(n)]:
-            parity_findings.append(f"{name}(n) is odd iff n is a perfect square.")
+            parity_findings.append(f"{name}(n) is odd iff n is a perfect square (1 <= n <= {limit}).")
         if odd_ns == [n for n in ns if _is_square(n) or (n % 2 == 0 and _is_square(n // 2))]:
-            parity_findings.append(f"{name}(n) is odd iff n is a square or twice a square.")
+            parity_findings.append(f"{name}(n) is odd iff n is a square or twice a square (1 <= n <= {limit}).")
         if odd_ns == [n for n in ns if n in (1, 2)]:
-            parity_findings.append(f"{name}(n) is even for all n >= 3 (odd only at n = 1, 2).")
+            parity_findings.append(f"{name}(n) is even for 3 <= n <= {limit} (odd only at n = 1, 2).")
 
     primes_in_range = [p for p in ns if _is_prime(p)]
     if primes_in_range:

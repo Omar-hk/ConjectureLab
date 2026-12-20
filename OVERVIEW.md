@@ -48,8 +48,8 @@ The entire project runs with a standard Python installation — no `pip install`
 
 ## What ConjectureLab Is *Not*
 
-- **Not a proof assistant.** A status of `CONFIRMED` means *no counterexample appeared inside the tested finite window* (e.g., $n \le 30$). It is empirical evidence to guide a proof, never a formal proof itself.
+- **Not a proof assistant.** A status of `VERIFIED` means *no counterexample appeared inside the tested finite window* (e.g., $n \le 30$). It is an experimental conjecture to guide a proof, never a formal proof itself.
 - **Not a heavy CAS.** If you need elliptic curves, algebraic number fields, symbolic integration, or large-scale sieving past $10^7$, use PARI/GP, SageMath, or SymPy.
-- **Bounded search space.** It checks polynomial degrees up to 6, constant/eventual congruences and short residue cycles for moduli `{2, 3, 4, 5, 6, 8, 9, 10, 12}`, classic prime-value templates, classic parity rules, multiplicativity/additivity, and pairwise linear/divisibility/order relations. Patterns outside this space (e.g., asymptotic growth like $\pi(n) \sim n / \ln n$) will not be emitted.
+- **Bounded search space.** It checks polynomial degrees up to 6, constant/eventual congruences and short residue cycles for moduli `{2, 3, 4, 5, 6, 8, 9, 10, 12}`, linear & affine recurrences with rational generating-function hints, exponential / shifted-exponential / polynomial-exponential / factorial fits, classic prime-value templates, classic parity rules, multiplicativity/additivity, and pairwise linear/divisibility/order relations. Patterns outside this space (e.g., asymptotic growth like $\pi(n) \sim n / \ln n$) will not be emitted.
 
 See [MANUAL.md](MANUAL.md) for step-by-step usage instructions.

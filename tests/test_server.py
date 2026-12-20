@@ -76,6 +76,17 @@ class TestServerEndpoints(unittest.TestCase):
             with err:
                 return err.code, json.loads(err.read().decode("utf-8"))
 
+    def _get(self, path: str) -> tuple[int, dict]:
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}") as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+
+    def test_fermat_preview_preserves_exact_big_int_as_string(self) -> None:
+        status, data = self._get("/api/sequences")
+        self.assertEqual(status, 200)
+        fermat = next(s for s in data["sequences"] if s["id"] == "fermat")
+        self.assertEqual(fermat["preview"][6], "18446744073709551617")
+        self.assertIsInstance(fermat["preview"][6], str)
+
     def test_compare_aligns_indices(self) -> None:
         status, data = self._post(
             "/api/compare",
@@ -85,7 +96,7 @@ class TestServerEndpoints(unittest.TestCase):
         self.assertEqual(data["start_index"], 1)
         self.assertEqual(data["indices"][0], 1)
         stmts = [c["statement"] for c in data["conjectures"]]
-        self.assertIn("carmichael(n) divides totient(n) for all n >= 1", stmts)
+        self.assertIn("carmichael(n) divides totient(n) (n = 1..20)", stmts)
 
     def test_analyze_primes_domain_preserves_true_indices(self) -> None:
         status, data = self._post(
@@ -96,6 +107,16 @@ class TestServerEndpoints(unittest.TestCase):
         self.assertEqual(data["indices"][:4], [2, 3, 5, 7])
         stmts = [c["statement"] for c in data["conjectures"]]
         self.assertIn("totient [primes](n) = n - 1", stmts)
+
+    def test_custom_fibonacci_endpoint(self) -> None:
+        status, data = self._post(
+            "/api/analyze",
+            {"input": "0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89", "name": "F", "start_index": 0},
+        )
+        self.assertEqual(status, 200)
+        stmts = [c["statement"] for c in data["conjectures"]]
+        self.assertIn("F(n) = F(n-1) + F(n-2)", stmts)
+        self.assertIn("G(x) = x / (1 - x - x^2)", stmts)
 
     def test_crt_endpoint_accepts_formatted_output(self) -> None:
         status, data = self._post(

@@ -8,6 +8,8 @@ from typing import Dict, List, Sequence
 
 from .discoverers import (
     discover_arithmetic_laws,
+    discover_growth_models,
+    discover_linear_recurrence,
     discover_modular_patterns,
     discover_pair_relations,
     discover_polynomial,
@@ -28,7 +30,11 @@ class DiscoveryReport:
 
     @property
     def confirmed(self) -> List[Conjecture]:
-        return [c for c in self.conjectures if c.status == "CONFIRMED"]
+        return [c for c in self.conjectures if c.status == "VERIFIED"]
+
+    @property
+    def verified(self) -> List[Conjecture]:
+        return self.confirmed
 
     @property
     def refuted(self) -> List[Conjecture]:
@@ -90,6 +96,8 @@ class ConjectureEngine:
 
         raw_candidates = []
         raw_candidates.extend(discover_polynomial(full, name, start_idx, train_len, indices=idx_list))
+        raw_candidates.extend(discover_growth_models(full, name, start_idx, train_len, indices=idx_list))
+        raw_candidates.extend(discover_linear_recurrence(full, name, start_idx, train_len, indices=idx_list))
         raw_candidates.extend(discover_arithmetic_laws(full, name, start_idx, train_len, indices=idx_list))
         raw_candidates.extend(discover_modular_patterns(full, name, start_idx, train_len, indices=idx_list))
 
@@ -100,10 +108,10 @@ class ConjectureEngine:
                 continue
             seen.add(cand.statement)
             verified = verify_conjecture(cand, full, start_idx, train_len, indices=idx_list)
-            if include_refuted or verified.status == "CONFIRMED":
+            if include_refuted or verified.status == "VERIFIED":
                 results.append(verified)
 
-        results.sort(key=lambda c: (c.status != "CONFIRMED", -c.score, c.complexity))
+        results.sort(key=lambda c: (c.status != "VERIFIED", -c.score, c.complexity))
         return DiscoveryReport(
             target=name,
             start_index=idx_list[0] if idx_list else start_idx,
@@ -149,10 +157,10 @@ class ConjectureEngine:
                         f"{name_b}({verified.counterexample_n})={b[ce_idx]})"
                     ).strip()
                     verified = replace(verified, detail=detail)
-            if include_refuted or verified.status == "CONFIRMED":
+            if include_refuted or verified.status == "VERIFIED":
                 results.append(verified)
 
-        results.sort(key=lambda c: (c.status != "CONFIRMED", -c.score, c.complexity))
+        results.sort(key=lambda c: (c.status != "VERIFIED", -c.score, c.complexity))
         return DiscoveryReport(
             target=f"{name_a} vs {name_b}",
             start_index=common_start,

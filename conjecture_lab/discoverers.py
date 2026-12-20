@@ -1,14 +1,16 @@
-"""Number-theory pattern discovery algorithms using exact rational arithmetic."""
+"""Number-theory & sequence pattern discovery using exact rational arithmetic."""
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 from .expr import eval_polynomial, format_fraction, format_polynomial, polynomial_complexity
 from .sequences import is_prime
+
+NumberLike = Union[int, Fraction]
 
 
 @dataclass(frozen=True)
@@ -22,6 +24,42 @@ class CandidateConjecture:
     predictor: Optional[Callable[[Sequence[int], int], Optional[Fraction]]] = None
     checker: Optional[Callable[[Sequence[int], int], bool]] = None
     detail: str = ""
+
+
+def _is_contiguous(indices: Sequence[int]) -> bool:
+    return all(indices[i + 1] - indices[i] == 1 for i in range(len(indices) - 1))
+
+
+def _format_poly_asc(coeffs: Sequence[Fraction], var: str = "x") -> str:
+    """Format polynomial [c0, c1, c2, ...] in ascending power order (for OGFs)."""
+    parts: List[str] = []
+    for power, c in enumerate(coeffs):
+        if c == 0:
+            continue
+        sign = "-" if c < 0 else "+"
+        abs_c = abs(c)
+        if power == 0:
+            body = format_fraction(abs_c)
+        elif power == 1:
+            if abs_c == 1:
+                body = var
+            elif abs_c.denominator == 1:
+                body = f"{abs_c.numerator}*{var}"
+            else:
+                body = f"({format_fraction(abs_c)})*{var}"
+        else:
+            if abs_c == 1:
+                body = f"{var}^{power}"
+            elif abs_c.denominator == 1:
+                body = f"{abs_c.numerator}*{var}^{power}"
+            else:
+                body = f"({format_fraction(abs_c)})*{var}^{power}"
+
+        if not parts:
+            parts.append(f"-{body}" if sign == "-" else body)
+        else:
+            parts.append(f" {sign} {body}")
+    return "".join(parts) if parts else "0"
 
 
 def _solve_linear_system(matrix: List[List[Fraction]], rhs: List[Fraction]) -> Optional[List[Fraction]]:
@@ -53,7 +91,11 @@ def _solve_linear_system(matrix: List[List[Fraction]], rhs: List[Fraction]) -> O
     return [aug[i][n] for i in range(n)]
 
 
-def _fit_polynomial_coeffs(xs: Sequence[int], ys: Sequence[int], max_degree: int = 4) -> Optional[List[Fraction]]:
+def _fit_polynomial_coeffs(
+    xs: Sequence[int],
+    ys: Sequence[NumberLike],
+    max_degree: int = 6,
+) -> Optional[List[Fraction]]:
     """Find lowest-degree exact polynomial P(x) = y over arbitrary integer nodes xs.
 
     Requires at least (degree + 2) training points so the fit is overdetermined
@@ -63,17 +105,89 @@ def _fit_polynomial_coeffs(xs: Sequence[int], ys: Sequence[int], max_degree: int
     if m < 3 or len(ys) != m:
         return None
 
+    fys = [y if isinstance(y, Fraction) else Fraction(y) for y in ys]
     limit_deg = min(max_degree, m - 2)
     for deg in range(0, limit_deg + 1):
         k = deg + 1
         matrix = [[Fraction(xs[i]) ** p for p in range(k)] for i in range(k)]
-        rhs = [Fraction(ys[i]) for i in range(k)]
+        rhs = list(fys[:k])
         coeffs = _solve_linear_system(matrix, rhs)
         if coeffs is None:
             continue
-        if all(eval_polynomial(coeffs, xs[i]) == Fraction(ys[i]) for i in range(m)):
+        if all(eval_polynomial(coeffs, xs[i]) == fys[i] for i in range(m)):
             return coeffs
     return None
+
+
+def _build_ogf_candidate(
+    seq: Sequence[int],
+    coeffs: Sequence[Fraction],
+    name: str,
+    start_idx: int,
+    train_len: int,
+    order: int,
+) -> Optional[CandidateConjecture]:
+    """Build exact rational ordinary generating function G(x) = P(x) / Q(x)."""
+    # Q(x) = 1 - c_1*x - c_2*x^2 - ... - c_k*x^k
+    q_coeffs: List[Fraction] = [Fraction(1)] + [-c for c in coeffs]
+    # P(x) = (sum_{i=0}^{k-1} a(i)*x^i) * Q(x) mod x^k
+    p_coeffs: List[Fraction] = []
+    for d in range(order):
+        val = Fraction(0)
+        for j in range(d + 1):
+            val += Fraction(seq[j]) * q_coeffs[d - j]
+        p_coeffs.append(val)
+
+    # Trim trailing zeros
+    while len(p_coeffs) > 1 and p_coeffs[-1] == 0:
+        p_coeffs.pop()
+    while len(q_coeffs) > 1 and q_coeffs[-1] == 0:
+        q_coeffs.pop()
+
+    # Verify coefficient expansion across full training prefix
+    gen: List[Fraction] = []
+    for idx in range(train_len):
+        rhs = p_coeffs[idx] if idx < len(p_coeffs) else Fraction(0)
+        for j in range(1, len(q_coeffs)):
+            if idx - j >= 0:
+                rhs -= q_coeffs[j] * gen[idx - j]
+        gen.append(rhs)
+        if rhs != Fraction(seq[idx]):
+            return None
+
+    p_str = _format_poly_asc(p_coeffs, var="x")
+    q_str = _format_poly_asc(q_coeffs, var="x")
+    if len(p_coeffs) > 1 and (" + " in p_str or " - " in p_str):
+        num = f"({p_str})"
+    else:
+        num = p_str
+    den = f"({q_str})" if (" + " in q_str or " - " in q_str) else q_str
+    rhs_str = f"{num} / {den}"
+    lhs = "G(x)" if start_idx == 0 else f"G_{name}(x)"
+    stmt = f"{lhs} = {rhs_str}"
+
+    def make_ogf_checker(p_t: Tuple[Fraction, ...], q_t: Tuple[Fraction, ...]):
+        def _check(full_seq: Sequence[int], idx: int) -> bool:
+            rhs_val = p_t[idx] if idx < len(p_t) else Fraction(0)
+            for j in range(1, len(q_t)):
+                if idx - j >= 0:
+                    rhs_val -= q_t[j] * Fraction(full_seq[idx - j])
+            return rhs_val == Fraction(full_seq[idx])
+        return _check
+
+    detail_prefix = (
+        f"Rational OGF sum_{{k>=0}} {name}({start_idx}+k)*x^k"
+        if start_idx != 0
+        else f"Rational OGF sum_{{n>=0}} {name}(n)*x^n"
+    )
+    return CandidateConjecture(
+        statement=stmt,
+        category="generating_fn",
+        formula=rhs_str,
+        complexity=2 + order + sum(1 for c in p_coeffs if c != 0),
+        checker=make_ogf_checker(tuple(p_coeffs), tuple(q_coeffs)),
+        detail=f"{detail_prefix} (hint from recurrence; verified through n={start_idx + len(seq) - 1})",
+    )
 
 
 def discover_polynomial(
@@ -93,12 +207,13 @@ def discover_polynomial(
 
     poly_str = format_polynomial(coeffs, var="n")
     expr = f"{name}(n) = {poly_str}"
+    max_n = idx_list[-1]
 
     def checker(full_seq: Sequence[int], idx: int) -> bool:
         return eval_polynomial(coeffs, idx_list[idx]) == Fraction(full_seq[idx])
 
-    def predictor(_: Sequence[int], idx: int) -> Fraction:
-        return eval_polynomial(coeffs, idx_list[idx])
+    def predictor(_: Sequence[int], n_val: int) -> Fraction:
+        return eval_polynomial(coeffs, n_val)
 
     return [
         CandidateConjecture(
@@ -108,9 +223,340 @@ def discover_polynomial(
             complexity=polynomial_complexity(coeffs),
             predictor=predictor,
             checker=checker,
-            detail=f"Exact degree-{len(coeffs) - 1} polynomial over true domain indices",
+            detail=f"Exact degree-{len(coeffs) - 1} polynomial fit (verified through n={max_n})",
         )
     ]
+
+
+def _format_recurrence_rhs(coeffs: Sequence[Fraction], name: str) -> str:
+    terms: List[str] = []
+    for k, c in enumerate(coeffs, start=1):
+        if c == 0:
+            continue
+        sign = "-" if c < 0 else "+"
+        abs_c = abs(c)
+        ref = f"{name}(n-{k})"
+        if abs_c == 1:
+            body = ref
+        elif abs_c.denominator == 1:
+            body = f"{abs_c.numerator}*{ref}"
+        else:
+            body = f"({format_fraction(abs_c)})*{ref}"
+        if not terms:
+            terms.append(f"-{body}" if sign == "-" else body)
+        else:
+            terms.append(f" {sign} {body}")
+    return "".join(terms) if terms else "0"
+
+
+def discover_linear_recurrence(
+    seq: Sequence[int],
+    name: str,
+    start_idx: int,
+    train_len: int,
+    indices: Optional[Sequence[int]] = None,
+    max_order: int = 6,
+) -> List[CandidateConjecture]:
+    """Discover minimal-order homogeneous and affine constant-coefficient recurrences.
+
+    Tries shifted windows inside the training set so leading zeros do not cause
+    false singularity failures, and emits a rational generating-function hint.
+    """
+    idx_list = list(indices) if indices is not None else [start_idx + i for i in range(len(seq))]
+    if len(idx_list) < 5 or not _is_contiguous(idx_list):
+        return []
+
+    train = seq[:train_len]
+    candidates: List[CandidateConjecture] = []
+    max_n = idx_list[-1]
+    found_order: Optional[int] = None
+    found_coeffs: Optional[List[Fraction]] = None
+
+    # 1. Homogeneous linear recurrence: a(n) = sum c_k * a(n - k)
+    for order in range(1, min(max_order, (train_len - 1) // 2) + 1):
+        if train_len < 2 * order + 1:
+            break
+        max_shift = train_len - 2 * order
+        coeffs: Optional[List[Fraction]] = None
+        for shift in range(max_shift + 1):
+            matrix = [
+                [Fraction(train[shift + order + r - k - 1]) for k in range(order)]
+                for r in range(order)
+            ]
+            rhs = [Fraction(train[shift + order + r]) for r in range(order)]
+            solved = _solve_linear_system(matrix, rhs)
+            if solved is None or all(c == 0 for c in solved):
+                continue
+            if all(
+                sum(solved[k] * Fraction(train[i - k - 1]) for k in range(order)) == Fraction(train[i])
+                for i in range(order, train_len)
+            ):
+                coeffs = solved
+                break
+        if coeffs is None:
+            continue
+
+        rhs_str = _format_recurrence_rhs(coeffs, name)
+        stmt = f"{name}(n) = {rhs_str}"
+
+        def make_checker(c_tuple: Tuple[Fraction, ...], ord_k: int):
+            def _check(full_seq: Sequence[int], idx: int) -> bool:
+                if idx < ord_k:
+                    return True
+                pred = sum(c_tuple[k] * Fraction(full_seq[idx - k - 1]) for k in range(ord_k))
+                return pred == Fraction(full_seq[idx])
+            return _check
+
+        def make_predictor(c_tuple: Tuple[Fraction, ...], ord_k: int):
+            def _pred(history: Sequence[int], _: int) -> Optional[Fraction]:
+                if len(history) < ord_k:
+                    return None
+                return sum(c_tuple[k] * Fraction(history[-k - 1]) for k in range(ord_k))
+            return _pred
+
+        complexity = 2 * order + sum(1 for c in coeffs if c != 0 and abs(c) != 1)
+        candidates.append(
+            CandidateConjecture(
+                statement=stmt,
+                category="recurrence",
+                formula=rhs_str,
+                complexity=complexity,
+                predictor=make_predictor(tuple(coeffs), order),
+                checker=make_checker(tuple(coeffs), order),
+                detail=f"Order-{order} linear recurrence (verified on n={idx_list[order]}..{max_n})",
+            )
+        )
+        found_order = order
+        found_coeffs = coeffs
+        break
+
+    # 2. Affine constant-coefficient recurrence: a(n) = r*a(n-1) + d (e.g., Mersenne 2^n - 1)
+    if (found_order is None or found_order >= 2) and train_len >= 5:
+        for i in range(train_len - 2):
+            denom = train[i + 1] - train[i]
+            if denom == 0:
+                continue
+            r = Fraction(train[i + 2] - train[i + 1], denom)
+            d = Fraction(train[i + 1]) - r * Fraction(train[i])
+            if d == 0 or r == 0:
+                continue
+            if all(Fraction(train[j]) == r * Fraction(train[j - 1]) + d for j in range(1, train_len)):
+                if r == 1:
+                    r_term = f"{name}(n-1)"
+                elif r == -1:
+                    r_term = f"-{name}(n-1)"
+                elif r.denominator == 1:
+                    r_term = f"{r.numerator}*{name}(n-1)"
+                else:
+                    r_term = f"({format_fraction(r)})*{name}(n-1)"
+                d_str = f" + {format_fraction(d)}" if d > 0 else f" - {format_fraction(abs(d))}"
+                rhs_str = f"{r_term}{d_str}"
+                stmt = f"{name}(n) = {rhs_str}"
+
+                def make_aff_check(r_val: Fraction, d_val: Fraction):
+                    def _check(full_seq: Sequence[int], idx: int) -> bool:
+                        if idx < 1:
+                            return True
+                        return r_val * Fraction(full_seq[idx - 1]) + d_val == Fraction(full_seq[idx])
+                    return _check
+
+                def make_aff_pred(r_val: Fraction, d_val: Fraction):
+                    def _pred(history: Sequence[int], _: int) -> Optional[Fraction]:
+                        if not history:
+                            return None
+                        return r_val * Fraction(history[-1]) + d_val
+                    return _pred
+
+                candidates.append(
+                    CandidateConjecture(
+                        statement=stmt,
+                        category="recurrence",
+                        formula=rhs_str,
+                        complexity=3 + (r.denominator != 1) + (d.denominator != 1),
+                        predictor=make_aff_pred(r, d),
+                        checker=make_aff_check(r, d),
+                        detail=f"Affine recurrence (verified on n={idx_list[1]}..{max_n})",
+                    )
+                )
+                if found_order is None:
+                    # Convert affine a(n) = r*a(n-1) + d to order-2 homogeneous for OGF
+                    found_order = 2
+                    found_coeffs = [r + 1, -r]
+                break
+
+    # 3. Generating-function hint from minimal homogeneous recurrence
+    if found_order is not None and found_coeffs is not None:
+        ogf = _build_ogf_candidate(seq, found_coeffs, name, idx_list[0], train_len, found_order)
+        if ogf is not None:
+            candidates.append(ogf)
+
+    return candidates
+
+
+def discover_growth_models(
+    seq: Sequence[int],
+    name: str,
+    start_idx: int,
+    train_len: int,
+    indices: Optional[Sequence[int]] = None,
+) -> List[CandidateConjecture]:
+    """Discover exact geometric, shifted-exponential, polynomial-exponential, and factorial fits."""
+    idx_list = list(indices) if indices is not None else [start_idx + i for i in range(len(seq))]
+    train = seq[:train_len]
+    candidates: List[CandidateConjecture] = []
+    if train_len < 4:
+        return candidates
+
+    max_n = idx_list[-1]
+    contiguous = _is_contiguous(idx_list)
+
+    # 1. Pure geometric: a(n) = c * r^n
+    found_pure_geo = False
+    if all(x != 0 for x in train) and contiguous:
+        ratio = Fraction(train[1], train[0])
+        if ratio != 1 and all(Fraction(train[i + 1], train[i]) == ratio for i in range(train_len - 1)):
+            c = Fraction(train[0]) / (ratio ** idx_list[0])
+            r_str = format_fraction(ratio) if ratio > 0 else f"({format_fraction(ratio)})"
+            rhs = f"{r_str}^n" if c == 1 else f"{format_fraction(c)}*{r_str}^n"
+
+            def make_geo_checker(c_val: Fraction, r_val: Fraction):
+                def _check(full_seq: Sequence[int], idx: int) -> bool:
+                    return c_val * (r_val ** idx_list[idx]) == Fraction(full_seq[idx])
+                return _check
+
+            def make_geo_pred(c_val: Fraction, r_val: Fraction):
+                def _pred(_: Sequence[int], n_val: int) -> Fraction:
+                    return c_val * (r_val ** n_val)
+                return _pred
+
+            candidates.append(
+                CandidateConjecture(
+                    statement=f"{name}(n) = {rhs}",
+                    category="exponential",
+                    formula=rhs,
+                    complexity=2 + (c != 1) + (ratio.denominator != 1),
+                    predictor=make_geo_pred(c, ratio),
+                    checker=make_geo_checker(c, ratio),
+                    detail=f"Exact geometric fit, ratio {format_fraction(ratio)} (verified through n={max_n})",
+                )
+            )
+            found_pure_geo = True
+
+    # 2. Shifted exponential: a(n) = c * r^n + d (e.g., Mersenne 2^n - 1, Fermat-adjacent 2^n + 1)
+    if not found_pure_geo and contiguous and train_len >= 5:
+        d0 = train[1] - train[0]
+        d1 = train[2] - train[1]
+        if d0 != 0 and d1 != 0:
+            ratio = Fraction(d1, d0)
+            if ratio not in (0, 1):
+                c = Fraction(d0) / ((ratio ** idx_list[0]) * (ratio - 1))
+                d_const = Fraction(train[0]) - c * (ratio ** idx_list[0])
+                if d_const != 0 and all(
+                    c * (ratio ** idx_list[i]) + d_const == Fraction(train[i]) for i in range(train_len)
+                ):
+                    r_str = format_fraction(ratio) if ratio > 0 else f"({format_fraction(ratio)})"
+                    c_part = f"{r_str}^n" if c == 1 else f"{format_fraction(c)}*{r_str}^n"
+                    d_part = f" + {format_fraction(d_const)}" if d_const > 0 else f" - {format_fraction(abs(d_const))}"
+                    rhs = f"{c_part}{d_part}"
+
+                    def make_sgeo_check(c_val: Fraction, r_val: Fraction, d_val: Fraction):
+                        def _check(full_seq: Sequence[int], idx: int) -> bool:
+                            return c_val * (r_val ** idx_list[idx]) + d_val == Fraction(full_seq[idx])
+                        return _check
+
+                    def make_sgeo_pred(c_val: Fraction, r_val: Fraction, d_val: Fraction):
+                        def _pred(_: Sequence[int], n_val: int) -> Fraction:
+                            return c_val * (r_val ** n_val) + d_val
+                        return _pred
+
+                    candidates.append(
+                        CandidateConjecture(
+                            statement=f"{name}(n) = {rhs}",
+                            category="exponential",
+                            formula=rhs,
+                            complexity=3 + (c != 1) + (ratio.denominator != 1),
+                            predictor=make_sgeo_pred(c, ratio, d_const),
+                            checker=make_sgeo_check(c, ratio, d_const),
+                            detail=f"Exact shifted exponential fit (verified through n={max_n})",
+                        )
+                    )
+
+    # 3. Polynomial-exponential: a(n) = P(n) * r^n (e.g., n*2^n, (n^2+1)*3^n)
+    if not found_pure_geo and contiguous and train_len >= 5:
+        base_pool: List[int] = [2, 3, -2, -3, 4, 5, 10]
+        if train[-2] != 0:
+            est = round(train[-1] / train[-2])
+            if abs(est) >= 2 and abs(est) <= 20 and est not in base_pool:
+                base_pool.append(est)
+        train_x = idx_list[:train_len]
+        for base in base_pool:
+            r_frac = Fraction(base)
+            scaled = [Fraction(train[i]) / (r_frac ** train_x[i]) for i in range(train_len)]
+            poly = _fit_polynomial_coeffs(train_x, scaled, max_degree=3)
+            if poly is None or len(poly) <= 1:
+                continue
+            p_str = format_polynomial(poly, var="n")
+            r_str = str(base) if base > 0 else f"({base})"
+            p_fmt = f"({p_str})" if (" + " in p_str or " - " in p_str) else p_str
+            rhs = f"{p_fmt}*{r_str}^n"
+
+            def make_pe_check(p_t: Tuple[Fraction, ...], r_val: Fraction):
+                def _check(full_seq: Sequence[int], idx: int) -> bool:
+                    n_val = idx_list[idx]
+                    return eval_polynomial(p_t, n_val) * (r_val ** n_val) == Fraction(full_seq[idx])
+                return _check
+
+            def make_pe_pred(p_t: Tuple[Fraction, ...], r_val: Fraction):
+                def _pred(_: Sequence[int], n_val: int) -> Fraction:
+                    return eval_polynomial(p_t, n_val) * (r_val ** n_val)
+                return _pred
+
+            candidates.append(
+                CandidateConjecture(
+                    statement=f"{name}(n) = {rhs}",
+                    category="exponential",
+                    formula=rhs,
+                    complexity=2 + polynomial_complexity(poly),
+                    predictor=make_pe_pred(tuple(poly), r_frac),
+                    checker=make_pe_check(tuple(poly), r_frac),
+                    detail=f"Exact polynomial-exponential fit (verified through n={max_n})",
+                )
+            )
+            break
+
+    # 4. Scaled factorial: a(n) == c * n!
+    if idx_list[0] >= 0 and all(n <= 200 for n in idx_list):
+        first_fact = math.factorial(idx_list[0])
+        c = Fraction(train[0], first_fact)
+        if c != 0 and all(Fraction(train[i]) == c * math.factorial(idx_list[i]) for i in range(train_len)):
+            rhs = "n!" if c == 1 else f"{format_fraction(c)}*n!"
+
+            def make_fact_check(c_val: Fraction):
+                def _check(full_seq: Sequence[int], idx: int) -> bool:
+                    n_val = idx_list[idx]
+                    return n_val >= 0 and c_val * math.factorial(n_val) == Fraction(full_seq[idx])
+                return _check
+
+            def make_fact_pred(c_val: Fraction):
+                def _pred(_: Sequence[int], n_val: int) -> Optional[Fraction]:
+                    if n_val < 0 or n_val > 200:
+                        return None
+                    return c_val * math.factorial(n_val)
+                return _pred
+
+            candidates.append(
+                CandidateConjecture(
+                    statement=f"{name}(n) = {rhs}",
+                    category="factorial",
+                    formula=rhs,
+                    complexity=2 + (c != 1),
+                    predictor=make_fact_pred(c),
+                    checker=make_fact_check(c),
+                    detail=f"Scaled factorial fit (verified through n={max_n})",
+                )
+            )
+
+    return candidates
 
 
 def discover_arithmetic_laws(
@@ -120,10 +566,11 @@ def discover_arithmetic_laws(
     train_len: int,
     indices: Optional[Sequence[int]] = None,
 ) -> List[CandidateConjecture]:
-    """Discover multiplicative, additive, prime-value, and parity laws for arithmetic functions."""
+    """Discover multiplicative, additive, prime-value, and parity laws (finite window)."""
     idx_list = list(indices) if indices is not None else [start_idx + i for i in range(len(seq))]
     by_n: Dict[int, int] = {idx_list[i]: seq[i] for i in range(len(seq))}
     train_map: Dict[int, int] = {idx_list[i]: seq[i] for i in range(train_len)}
+    max_n = idx_list[-1]
     candidates: List[CandidateConjecture] = []
 
     # 1. Multiplicativity & Additivity on available (m, n, m*n) triples in the training set
@@ -139,7 +586,6 @@ def discover_arithmetic_laws(
                     if math.gcd(m, n) == 1:
                         coprime_triples.append((m, n, prod))
 
-        # Only propose laws if we have at least 2 nontrivial coprime triples (m > 1)
         nontrivial_coprime = [t for t in coprime_triples if t[0] > 1 and t[1] > 1]
         nontrivial_all = [t for t in all_triples if t[0] > 1 and t[1] > 1]
 
@@ -168,12 +614,12 @@ def discover_arithmetic_laws(
         ):
             candidates.append(
                 CandidateConjecture(
-                    statement=f"{name} is completely multiplicative: {name}(mn) = {name}(m)*{name}(n)",
+                    statement=f"{name}(mn) = {name}(m)*{name}(n) (completely multiplicative, n <= {max_n})",
                     category="multiplicative",
                     formula=f"{name}(mn) = {name}(m)*{name}(n)",
                     complexity=2,
                     checker=make_triple_checker("mult", False),
-                    detail=f"Verified across {len(all_triples)} training factor pairs (m, n)",
+                    detail=f"No counterexample across {len(all_triples)} training factor pairs through n={max_n}",
                 )
             )
         elif f1 == 1 and len(nontrivial_coprime) >= 2 and all(
@@ -181,12 +627,12 @@ def discover_arithmetic_laws(
         ):
             candidates.append(
                 CandidateConjecture(
-                    statement=f"{name} is multiplicative: {name}(mn) = {name}(m)*{name}(n) for gcd(m,n)=1",
+                    statement=f"{name}(mn) = {name}(m)*{name}(n) for gcd(m,n)=1 (n <= {max_n})",
                     category="multiplicative",
                     formula=f"{name}(mn) = {name}(m)*{name}(n)",
                     complexity=3,
                     checker=make_triple_checker("mult", True),
-                    detail=f"Verified across {len(coprime_triples)} coprime training pairs",
+                    detail=f"Multiplicative across {len(coprime_triples)} coprime training pairs through n={max_n}",
                 )
             )
 
@@ -195,12 +641,12 @@ def discover_arithmetic_laws(
         ):
             candidates.append(
                 CandidateConjecture(
-                    statement=f"{name} is completely additive: {name}(mn) = {name}(m) + {name}(n)",
+                    statement=f"{name}(mn) = {name}(m) + {name}(n) (completely additive, n <= {max_n})",
                     category="additive",
                     formula=f"{name}(mn) = {name}(m) + {name}(n)",
                     complexity=2,
                     checker=make_triple_checker("add", False),
-                    detail=f"Verified across {len(all_triples)} training factor pairs (m, n)",
+                    detail=f"No counterexample across {len(all_triples)} training factor pairs through n={max_n}",
                 )
             )
         elif f1 == 0 and len(nontrivial_coprime) >= 2 and all(
@@ -208,18 +654,21 @@ def discover_arithmetic_laws(
         ):
             candidates.append(
                 CandidateConjecture(
-                    statement=f"{name} is additive: {name}(mn) = {name}(m) + {name}(n) for gcd(m,n)=1",
+                    statement=f"{name}(mn) = {name}(m) + {name}(n) for gcd(m,n)=1 (n <= {max_n})",
                     category="additive",
                     formula=f"{name}(mn) = {name}(m) + {name}(n)",
                     complexity=3,
                     checker=make_triple_checker("add", True),
-                    detail=f"Verified across {len(coprime_triples)} coprime training pairs",
+                    detail=f"Additive across {len(coprime_triples)} coprime training pairs through n={max_n}",
                 )
             )
 
     # 2. Prime-argument formulas: f(p) = p - 1, p + 1, p, p^2 + 1, 1, 2, -1
+    all_are_primes = all(is_prime(n) for n in idx_list)
     train_primes = [idx_list[i] for i in range(train_len) if is_prime(idx_list[i])]
-    if len(train_primes) >= 3:
+    tested_primes = [n for n in idx_list if is_prime(n)]
+    if not all_are_primes and len(train_primes) >= 3 and tested_primes:
+        max_p = max(tested_primes)
         prime_rules: List[Tuple[str, Callable[[int], int], int]] = [
             ("p", lambda p: p, 2),
             ("p - 1", lambda p: p - 1, 2),
@@ -229,31 +678,27 @@ def discover_arithmetic_laws(
             ("2", lambda _: 2, 2),
             ("-1", lambda _: -1, 2),
         ]
-        # Avoid duplicating an exact polynomial already valid across the whole domain
-        all_are_primes = all(is_prime(n) for n in idx_list)
-        if not all_are_primes:
-            for label, fn, comp in prime_rules:
-                if all(train_map[p] == fn(p) for p in train_primes):
-                    def make_prime_check(rule_fn: Callable[[int], int]):
-                        def _check(full_seq: Sequence[int], idx: int) -> bool:
-                            n = idx_list[idx]
-                            return True if not is_prime(n) else full_seq[idx] == rule_fn(n)
-                        return _check
+        for label, fn, comp in prime_rules:
+            if all(train_map[p] == fn(p) for p in train_primes):
+                def make_prime_check(rule_fn: Callable[[int], int]):
+                    def _check(full_seq: Sequence[int], idx: int) -> bool:
+                        n = idx_list[idx]
+                        return True if not is_prime(n) else full_seq[idx] == rule_fn(n)
+                    return _check
 
-                    candidates.append(
-                        CandidateConjecture(
-                            statement=f"{name}(p) = {label} for all primes p",
-                            category="prime_law",
-                            formula=f"{name}(p) = {label}",
-                            complexity=comp,
-                            checker=make_prime_check(fn),
-                            detail=f"Checked on prime indices in domain ({len(train_primes)} primes in train)",
-                        )
+                candidates.append(
+                    CandidateConjecture(
+                        statement=f"{name}(p) = {label} (verified for primes p <= {max_p})",
+                        category="prime_law",
+                        formula=f"{name}(p) = {label}",
+                        complexity=comp,
+                        checker=make_prime_check(fn),
+                        detail=f"Checked on {len(tested_primes)} primes ({len(train_primes)} train) up to p={max_p}",
                     )
-                    break
+                )
+                break
 
     # 3. Classic parity characterizations (only when sequence has both even & odd values)
-    all_are_primes = all(is_prime(n) for n in idx_list)
     train_pos = [(idx_list[i], seq[i]) for i in range(train_len) if idx_list[i] >= 1]
     if not all_are_primes and len(train_pos) >= 6:
         odd_set = {n for n, v in train_pos if v % 2 == 1}
@@ -264,11 +709,11 @@ def discover_arithmetic_laws(
 
             parity_rules: List[Tuple[str, Callable[[int], bool]]] = [
                 (
-                    f"{name}(n) is odd iff n is a perfect square",
+                    f"{name}(n) is odd iff n is a perfect square (n <= {max_n})",
                     _is_sq,
                 ),
                 (
-                    f"{name}(n) is odd iff n is a square or twice a square",
+                    f"{name}(n) is odd iff n is a square or twice a square (n <= {max_n})",
                     lambda n: _is_sq(n) or (n % 2 == 0 and _is_sq(n // 2)),
                 ),
             ]
@@ -287,7 +732,7 @@ def discover_arithmetic_laws(
                             formula=stmt,
                             complexity=3,
                             checker=make_parity_check(pred),
-                            detail="Exact parity characterization over positive indices",
+                            detail=f"Parity rule with no counterexample through n={max_n}",
                         )
                     )
 
@@ -307,19 +752,21 @@ def discover_modular_patterns(
     if all(x == 0 for x in train):
         return []
     idx_list = list(indices) if indices is not None else [start_idx + i for i in range(len(seq))]
+    n_min = idx_list[0]
+    n_max = idx_list[-1]
     candidates: List[CandidateConjecture] = []
     constant_rules: List[Tuple[int, int, int, CandidateConjecture]] = []
 
     for m in moduli:
         residues = [x % m for x in train]
 
-        # 1. Exact constant congruence: a(n) == r (mod m) for all n
+        # 1. Constant congruence across tested window
         if len(set(residues)) == 1:
             r = residues[0]
             stmt = (
-                f"{m} divides {name}(n) for all n"
+                f"{m} divides {name}(n) (n = {n_min}..{n_max})"
                 if r == 0
-                else f"{name}(n) == {r} (mod {m}) for all n"
+                else f"{name}(n) == {r} (mod {m}) (n = {n_min}..{n_max})"
             )
 
             def make_const_mod(mod: int, rem: int):
@@ -338,7 +785,7 @@ def discover_modular_patterns(
                         formula=f"mod {m} == {r}",
                         complexity=2,
                         checker=make_const_mod(m, r),
-                        detail=f"Constant residue modulo {m}",
+                        detail=f"Constant residue mod {m} verified through n={n_max}",
                     ),
                 )
             )
@@ -351,7 +798,7 @@ def discover_modular_patterns(
             pattern = tuple(residues[:p])
             if all(residues[i] == pattern[i % p] for i in range(train_len)):
                 pat_str = ", ".join(str(v) for v in pattern)
-                stmt = f"{name}(n) mod {m} is periodic with period {p}: [{pat_str}]"
+                stmt = f"{name}(n) mod {m} has period {p}: [{pat_str}] (n = {n_min}..{n_max})"
 
                 def make_periodic_mod(mod: int, per: int, pat: Tuple[int, ...]):
                     def _check(full_seq: Sequence[int], idx: int) -> bool:
@@ -365,7 +812,7 @@ def discover_modular_patterns(
                         formula=f"period-{p} mod {m}",
                         complexity=2 + p,
                         checker=make_periodic_mod(m, p, pattern),
-                        detail=f"Repeating residue cycle of length {p} starting at n={idx_list[0]}",
+                        detail=f"Repeating residue cycle of length {p} verified through n={n_max}",
                     )
                 )
                 found_periodic = True
@@ -382,9 +829,9 @@ def discover_modular_patterns(
                 r = tail[0]
                 n_from = idx_list[skip]
                 stmt = (
-                    f"{m} divides {name}(n) for all n >= {n_from}"
+                    f"{m} divides {name}(n) (n = {n_from}..{n_max})"
                     if r == 0
-                    else f"{name}(n) == {r} (mod {m}) for all n >= {n_from}"
+                    else f"{name}(n) == {r} (mod {m}) (n = {n_from}..{n_max})"
                 )
 
                 def make_ev_mod(mod: int, rem: int, sk: int):
@@ -403,7 +850,7 @@ def discover_modular_patterns(
                             formula=f"mod {m} == {r} (n >= {n_from})",
                             complexity=2 + skip,
                             checker=make_ev_mod(m, r, skip),
-                            detail=f"Eventual constant residue modulo {m} from n={n_from}",
+                            detail=f"Constant residue mod {m} verified for n={n_from}..{n_max}",
                         ),
                     )
                 )
@@ -436,6 +883,7 @@ def discover_pair_relations(
     if t < 4:
         return []
 
+    end_idx = start_idx + n - 1
     candidates: List[CandidateConjecture] = []
 
     # 1. Exact linear relation: b(n) = alpha * a(n) + beta
@@ -473,7 +921,7 @@ def discover_pair_relations(
                     formula=rhs,
                     complexity=3,
                     checker=make_lin_check(alpha, beta),
-                    detail="Exact affine relationship between arithmetic functions",
+                    detail=f"Exact affine relationship verified on n={start_idx}..{end_idx}",
                 )
             )
 
@@ -486,12 +934,12 @@ def discover_pair_relations(
 
             candidates.append(
                 CandidateConjecture(
-                    statement=f"{name_a}(n) divides {name_b}(n) for all n >= {start_idx}",
+                    statement=f"{name_a}(n) divides {name_b}(n) (n = {start_idx}..{end_idx})",
                     category="divisibility",
                     formula=f"{name_a}(n) | {name_b}(n)",
                     complexity=3,
                     checker=_a_div_b,
-                    detail="Pointwise divisibility relation",
+                    detail=f"Pointwise divisibility verified through n={end_idx}",
                 )
             )
         elif all(seq_b[i] > 0 for i in range(t)) and all(seq_a[i] % seq_b[i] == 0 for i in range(t)):
@@ -500,12 +948,12 @@ def discover_pair_relations(
 
             candidates.append(
                 CandidateConjecture(
-                    statement=f"{name_b}(n) divides {name_a}(n) for all n >= {start_idx}",
+                    statement=f"{name_b}(n) divides {name_a}(n) (n = {start_idx}..{end_idx})",
                     category="divisibility",
                     formula=f"{name_b}(n) | {name_a}(n)",
                     complexity=3,
                     checker=_b_div_a,
-                    detail="Pointwise divisibility relation",
+                    detail=f"Pointwise divisibility verified through n={end_idx}",
                 )
             )
 
@@ -521,12 +969,12 @@ def discover_pair_relations(
 
         candidates.append(
             CandidateConjecture(
-                statement=f"{name_a}(n) {op} {name_b}(n) for all n >= {start_idx}",
+                statement=f"{name_a}(n) {op} {name_b}(n) (n = {start_idx}..{end_idx})",
                 category="inequality",
                 formula=f"{name_a}(n) {op} {name_b}(n)",
                 complexity=2,
                 checker=_le_check,
-                detail="Pointwise upper bound",
+                detail=f"Pointwise bound verified through n={end_idx}",
             )
         )
     elif all(seq_a[i] >= seq_b[i] for i in range(t)):
@@ -538,12 +986,12 @@ def discover_pair_relations(
 
         candidates.append(
             CandidateConjecture(
-                statement=f"{name_a}(n) {op} {name_b}(n) for all n >= {start_idx}",
+                statement=f"{name_a}(n) {op} {name_b}(n) (n = {start_idx}..{end_idx})",
                 category="inequality",
                 formula=f"{name_a}(n) {op} {name_b}(n)",
                 complexity=2,
                 checker=_ge_check,
-                detail="Pointwise lower bound",
+                detail=f"Pointwise bound verified through n={end_idx}",
             )
         )
 
